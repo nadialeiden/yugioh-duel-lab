@@ -39,7 +39,7 @@ export function encodeBoard(view, player, catalog) {
       for (const [seq, entry] of entries.entries()) {
         if (!entry || next >= 160) continue;
         const id = cardIds.get(entry.code) ?? 0;
-        const data = id ? catalog.get(entry.code) : null;
+        const data = entry.code ? catalog.get(entry.code) : null;
         const row = cards.subarray(next * 41, ++next * 41);
         writeUint16(row, 0, id);
         row[2] = zoneIds.get(location);
@@ -56,7 +56,7 @@ export function encodeBoard(view, player, catalog) {
           writeUint16(row, 14, entry.defense ?? data.defense ?? 0);
           cardTypes.forEach((type, i) => { row[16 + i] = Number(Boolean(data.type & type)); });
         }
-        locations.set(key(controller, location, seq), {index:next, id});
+        locations.set(key(controller, location, seq), {index:next, id, unsupported: Boolean(entry.code && !id)});
       }
     }
   }
@@ -97,6 +97,7 @@ export function encodeActions(message, board, selected = []) {
     const known = card && board.locations.get(key(card.controller,card.location,card.sequence));
     // A search may expose IDs of cards in the bot's own Deck or hand.
     const ownCode = card?.controller === message.player ? card.code : 0;
+    if (known?.unsupported || (ownCode && !cardIds.has(ownCode))) return [];
     row[0] = known?.index ?? 0;
     writeUint16(row, 1, known?.id || cardIds.get(ownCode) || 0);
     if (type === 11) {

@@ -8,7 +8,7 @@ Duel Lab is a static JavaScript application. **OCGCore** runs in the browser thr
 
 ```mermaid
 flowchart LR
-  Decks["AE decks"] --> Validate["Check AE legality and optional model vocabulary"]
+  Decks["AE decks"] --> Validate["Check AE legality and, for YGO Agent, its deck vocabulary"]
   Validate --> Session["DuelSession"]
   Session <--> Core["OCGCore WASM and Lua effects"]
   Session --> View["Player-specific view and current prompt"]
@@ -82,7 +82,7 @@ The [paired-mirror benchmark](tests/ai-benchmark.mjs) compares heuristic policie
 
 ## 3. How YGO Agent integrates
 
-Enable **Use YGO Agent (experimental)** in Practice. The app filters **both** deck selectors to decks that are AE-legal and contain only passcodes in the ordered vocabulary for the selected checkpoint. It validates both again when Start is pressed. The mode ships dedicated Swordsoul Tenyi and Labrynth lists. Saved decks qualify under the same checks. The release vocabulary has 864 entries. It is the 2024 vocabulary associated with the release, which is narrower than the later card list on the upstream default branch. Eligible copies are matched by exact passcode, as the learned card embedding index depends on vocabulary order. [Pinned vocabulary](https://github.com/sbl1996/ygo-agent/blob/e319152f0b3083aa2fbe088c69f5208db4a0c2cc/scripts/code_list.txt)
+Enable **Use YGO Agent (experimental)** in Practice. You can play any AE-legal deck from the library, including your saved builds. Only the **AI opponent’s deck** must use passcodes in the ordered vocabulary for the selected checkpoint. The mode ships dedicated Swordsoul Tenyi and Labrynth lists, and compatible saved decks also appear in the AI selector. When Start is pressed, the app checks both decks for AE legality and the AI deck for vocabulary coverage. The release vocabulary has 864 entries. It is the 2024 vocabulary associated with the release, which is narrower than the later card list on the upstream default branch. Eligible copies are matched by exact passcode, as the learned card embedding index depends on vocabulary order. [Pinned vocabulary](https://github.com/sbl1996/ygo-agent/blob/e319152f0b3083aa2fbe088c69f5208db4a0c2cc/scripts/code_list.txt)
 
 The project author reports more than 100 million games for the earlier `0546_22750M` checkpoint. Duel Lab uses the subsequently published `0546_26550M.tflite` export from the same series. The release identifier is a training-step checkpoint name. It gives no measured assurance of strength on Duel Lab decks. The model scores action features with an RNN trained via reinforcement learning, with a policy output over candidate slots and a value output. Duel Lab uses the policy and carries the recurrent state within one duel. [Upstream training and release notes](https://github.com/sbl1996/ygo-agent#single-gpu-training) · [Checkpoint release](https://github.com/sbl1996/ygo-agent/releases/tag/v0.1)
 
@@ -96,11 +96,11 @@ The project author reports more than 100 million games for the earlier `0546_227
 | Action history | `[1, 32, 14]` | Recent adapter choices, their phase, and elapsed turns |
 | Recurrent state | Two `[1, 512]` float arrays | Hidden state and cell state, initialized to zero for each duel |
 
-1. The encoder consumes `session.view(botPlayer)` and the current legal prompt. It never uses the opponent’s private deck list or identities when building the model’s board. Unknown identities use index zero and preserve zone counts. Some upstream features, including overlay rows and counters, are currently left unencoded.
+1. The encoder consumes `session.view(botPlayer)` and the current legal prompt. Hidden opposing cards preserve zone counts with identity index zero. A visible card outside the checkpoint’s vocabulary also uses index zero for identity and retains public features such as ATK and DEF. Some upstream features, including overlay rows and counters, are currently left unencoded.
 2. Translate legal alternatives to rows and keep the exact engine response or original selection index next to each row. Effect descriptions use the current engine’s 20-bit slots. The upstream Python encoder documents an older 4-bit message format, so the JavaScript adapter reads the current description and packs its slot into the expected feature column.
 3. If multiple alternatives are encodable, send the tensors to a dedicated browser worker. LiteRT.js runs the original TensorFlow Lite weights with WebAssembly. The worker keeps returned LSTM vectors and sends the 24 policy scores back. The adapter chooses the highest score among actual candidates and ignores padding. Single-option steps skip inference and still update the action history.
 4. Eligible card-selection prompts can use repeated model choices inside one engine prompt. Each choice removes its index from the next selection set, with Finish available only when the engine’s selection rules permit it. The final index list is validated before submission.
-5. When the prompt lacks a supported encoding, has more than 24 alternatives, or needs a complex material sum, Standard handles it. The session rechecks actor, prompt ID, and duel status before applying any asynchronous result. A worker error during play switches that duel to Standard and tells the player. If the checkpoint cannot load at setup, the setup reports the error so the player can retry or choose Standard.
+5. Standard handles prompts with an explicit choice involving a visible card outside the vocabulary, unsupported prompt types, and prompts with more than 24 alternatives. Complex material sums are one example of an unsupported prompt type. The session rechecks actor, prompt ID, and duel status before applying any asynchronous result. A worker error during play switches that duel to Standard and tells the player. If the checkpoint cannot load at setup, the setup reports the error so the player can retry or choose Standard.
 
 Practice Review shows how many prompts were scored by the model and how many were handled by Standard. Its JSON export also includes the checkpoint. Automatic empty-window passes and deterministic single-choice steps are outside those counts. These counters measure adapter coverage. The port uses the current AE core and snapshot encoding, which can differ from the historical training environment. [Upstream feature encoder](https://github.com/sbl1996/ygo-agent/blob/dbf5142d49aab2e6beb4150788d4fffec39ae3e5/ygoinf/ygoinf/features.py) · [LiteRT.js documentation](https://developers.google.com/edge/litert/web/get_started)
 
@@ -116,7 +116,7 @@ npm run test:engine
 npm run test:ai-benchmark
 ```
 
-Run `npm run test:ygo-agent` while the local server is running. Set `BASE_URL` if it is listening anywhere other than `http://localhost:4173`. The browser check exercises the filtered menus, real checkpoint inference, legal move submission, and Practice Review export at 390 px and 1440 px. Inference timing and memory use depend on the device. Source and notices are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+Run `npm run test:ygo-agent` while the local server is running. Set `BASE_URL` if it is listening anywhere other than `http://localhost:4173`. The browser check selects a saved Exosister list containing cards outside the vocabulary, verifies that the AI deck menu stays filtered, and exercises real checkpoint inference and Practice Review export at 390 px and 1440 px. Inference timing and memory use depend on the device. Source and notices are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 Four browser-based smoke matches put YGO Agent against Standard with the same deck on both sides. Each pairing used seed `[50, 123, 456, 789]`, swapped the model’s seat, and stopped after turn 18 or 1,000 prompts. All four ran without engine errors. The table separates inference, deterministic single choices, and heuristic fallback.
 

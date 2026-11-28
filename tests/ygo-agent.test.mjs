@@ -47,3 +47,21 @@ test('chain pass is encoded only when legal and complex sums defer to Standard',
   assert.equal(encodeActions({...chain,forced:true}, board).length, 1);
   assert.deepEqual(encodeActions({type:23}, board), []);
 });
+
+test('unsupported opposing cards share public stats and defer explicit target choices to Standard', () => {
+  const vocabulary = new Set(modelCodes);
+  const outside = [...cards.values()].find(card => card.attack === 1600 && !vocabulary.has(card.code));
+  const empty = {deckCount:1,hand:[],monsters:[],spells:[],grave:[],banished:[],extra:[]};
+  const players = [empty,{...empty,monsters:[{code:outside.code,position:1},{code:outside.code,position:8}]}];
+  const board = encodeBoard(safeView({players,lp:[8000,8000],turn:1,turnPlayer:0},0),0,cards);
+  const attack = index => board.cards[(index-1)*41+12]*256 + board.cards[(index-1)*41+13];
+  const faceUp = board.locations.get('1/4/0');
+  const faceDown = board.locations.get('1/4/1');
+  assert.equal(faceUp.id, 0);
+  assert.equal(attack(faceUp.index), 1600);
+  assert.equal(attack(faceDown.index), 0);
+  const choose = sequence => encodeActions({type:15,player:0,min:1,max:1,
+    selects:[{controller:1,location:4,sequence,code:outside.code}]},board);
+  assert.deepEqual(choose(0), []);
+  assert.equal(choose(1).length, 1);
+});

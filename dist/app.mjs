@@ -28,7 +28,7 @@ let session=null,review=null,viewer=0,botPlayer=1,botTimer=null,takeover=false,e
 let room=null,roomRole=null,guestDeck=null,roomCode='',pendingBotError=null,starting=false;
 let previewedDeck=null;
 let ygoAgent=null;
-const practiceSelections = {standard:[], trained:[]};
+const opponentSelections = {standard:'', trained:''};
 const isTournamentDeck = deck => deck.provenance?.kind === 'tournament-ae';
 
 function loadDeckLibrary() {
@@ -74,7 +74,7 @@ function checkDeck(deck){if(!deck)throw new Error('Select a deck first.');const 
 function refreshStartButton(){
   $('start-practice').disabled=!loaded||starting||($('trained-opponent').checked&&(!$('practice-deck').value||!$('bot-deck').value));
 }
-function refreshSelects(practicePicks=[]){
+function refreshSelects(opponentPick=$('bot-deck').value){
   const groups = [
     ['Tournament decks', library.filter(isTournamentDeck)],
     ['Practice presets and saved decks', library.filter(deck => !isTournamentDeck(deck))],
@@ -83,16 +83,18 @@ function refreshSelects(practicePicks=[]){
     `<optgroup label="${label}">${decks.map(deck => `<option value="${escape(deck.id)}">${escape(deck.name)}${issues(deck).length ? ' · needs revision' : ''}</option>`).join('')}</optgroup>`).join('');
   const allOptions = renderOptions(groups);
   const trained = $('trained-opponent').checked;
+  const compatible = decks => decks.filter(deck => !issues(deck).length && !unsupportedYgoCards(deck).length);
+  const modelPresets = trained ? renderOptions([['YGO Agent presets', compatible(ygoAgentPresets)]]) : '';
   const trainedOptions = trained ? renderOptions([
-    ['YGO Agent presets', ygoAgentPresets],
-    ['Compatible decks', library],
-  ].map(([label,decks])=>[label,decks.filter(deck=>!issues(deck).length&&!unsupportedYgoCards(deck).length)])) : '';
-  for (const [index,id] of ['practice-deck', 'bot-deck', 'local-deck'].entries()) {
+    ['Compatible decks', compatible(library)],
+  ]) : '';
+  for (const id of ['practice-deck', 'bot-deck', 'local-deck']) {
     const select = $(id);
-    const value = practicePicks[index] ?? select.value;
-    const filtered = trained && id !== 'local-deck';
-    select.innerHTML = filtered ? trainedOptions : allOptions;
-    const fallback = filtered ? select.options[0]?.value : id === 'bot-deck' ? 'swordsoul' : library[0]?.id;
+    const opponent = id === 'bot-deck';
+    const value = opponent ? opponentPick : select.value;
+    const filtered = trained && opponent;
+    select.innerHTML = filtered ? modelPresets + trainedOptions : allOptions + (id === 'practice-deck' ? modelPresets : '');
+    const fallback = filtered ? select.options[0]?.value : opponent ? 'swordsoul' : library[0]?.id;
     select.value = Array.from(select.options).some(option=>option.value===value) ? value : fallback ?? '';
   }
   refreshStartButton();
@@ -202,9 +204,9 @@ async function startPractice(){
   const difficulty=trained?'standard':$('bot-difficulty').value;
   try{
     checkDeck(own);checkDeck(opponent);
-    if(trained)for(const deck of [own,opponent]){
-      const missing=unsupportedYgoCards(deck);
-      if(missing.length)throw new Error(deck.name+' has cards outside the YGO Agent checkpoint: '+missing.slice(0,3).map(cardName).join(', '));
+    if(trained){
+      const missing=unsupportedYgoCards(opponent);
+      if(missing.length)throw new Error(opponent.name+' has cards outside the YGO Agent checkpoint: '+missing.slice(0,3).map(cardName).join(', '));
     }
   }catch(error){toast(error.message);return;}
   if(currentState&&!ended&&currentState.winner===null){modal('A duel is already in progress','<p>Concede or finish your current duel before starting another.</p>');return;}
@@ -413,12 +415,12 @@ const difficultyNotes = {
 $('bot-difficulty').onchange = event => { $('difficulty-note').textContent = difficultyNotes[event.target.value]; };
 $('trained-opponent').onchange = event => {
   const trained = event.target.checked;
-  practiceSelections[trained?'standard':'trained'] = [$('practice-deck').value,$('bot-deck').value];
+  opponentSelections[trained?'standard':'trained'] = $('bot-deck').value;
   $('bot-difficulty').disabled = trained;
   $('difficulty-note').classList.toggle('hidden',trained);
   $('trained-note').classList.toggle('hidden',!trained);
   $('practice-footnote').textContent=trained?'Full card effects · YGO Agent · 8,000 LP':'Full card effects · Heuristic practice AI · 8,000 LP';
-  refreshSelects(practiceSelections[trained?'trained':'standard']);
+  refreshSelects(opponentSelections[trained?'trained':'standard']);
 };
 $('decision-tab').onclick=()=>showRail('decision');$('log-tab').onclick=()=>showRail('log');$('evaluation-tab').onclick=()=>showRail('evaluation');
 $('mobile-panel-toggle').onclick=()=>setRailExpanded(document.querySelector('.right-rail').classList.contains('is-collapsed'));
