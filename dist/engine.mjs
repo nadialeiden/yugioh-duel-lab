@@ -62,7 +62,7 @@ export class DuelSession {
       case 2: if(m.hint_type===3)this.selectionHints.set(m.player,Number(m.hint));break;
       case 5: this.closed=true;this.state.winner=m.player; this.state.prompt=null; this.log(m.player<2?'Player '+(m.player+1)+' wins.':'The duel is a draw.'); break;
       case 40: this.botObservations.drawTax=[false,false];this.state.turn++; this.state.turnPlayer=m.player; this.log('Turn '+this.state.turn+' · Player '+(m.player+1)); break;
-      case 41: this.botObservations.attack=null;this.state.phase=phases[m.phase]||'Phase '+m.phase; break;
+      case 41: this.botObservations.attack=null;this.state.phaseCode=m.phase;this.state.phase=phases[m.phase]||'Phase '+m.phase; break;
       case 60: case 62: case 64: this.log((m.type===62?'Special Summon: ':m.type===64?'Flip Summon: ':'Normal Summon: ')+this.name(m.code)); break;
       case 70: this.lastActivation={...m}; this.log('Chain '+m.chain_size+': '+this.name(m.code)); break;
       case 72: this.linkDraws.fill(0);this.log('Resolve Chain Link '+m.chain_size); break;

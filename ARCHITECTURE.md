@@ -84,6 +84,8 @@ The refresh helpers are explicit maintainer commands, not an in-app promise of l
 
 ## AI opponent
 
+The [engineering report](TECHNICAL_REPORT.md) gives the complete policy walkthrough and documents the optional trained YGO Agent mode.
+
 The AI ranks legal actions from the duel engine using its own hand, public board and chain state, and its current selection hints. All levels use shared checks for opening plays, interruption timing, and costs. Beginner favors Normal Summons and skips more optional disruption. Standard uses starter and target priorities across the included decks. Expert adds more card-specific sequencing and searches four attacks ahead where possible. The material selector handles exact and open-ended sums. Guards cap repeated elective activations.
 
 `npm run test:ai-benchmark` compares Expert and Standard using the same deck and seed with each policy taking both player positions. Set `AI_BENCHMARK_PAIR=standard,beginner` to compare those levels. The benchmark reports wins, draws, and duels that reach the test limit. Practice can pause for help with a decision the bot cannot resolve.

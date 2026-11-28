@@ -18,7 +18,7 @@ export class PracticeReview {
   summary(state){
     const mine=state.players[this.player];
     const responses=this.decisions.filter(d=>d.responseOffered);
-    return {difficulty:this.difficulty,elapsed:Math.round((Date.now()-this.started)/60000),turns:state.turn,
+    return {difficulty:this.difficulty,...(this.agent&&{agent:{...this.agent}}),elapsed:Math.round((Date.now()-this.started)/60000),turns:state.turn,
       summons:this.decisions.filter(d=>['Normal Summon','Special Summon'].includes(d.action)).length,
       activations:this.decisions.filter(d=>d.action==='Activate effect'||d.action==='Accepted optional effect').length,
       responsesUsed:responses.filter(d=>d.responseUsed).length,responsesOffered:responses.length,

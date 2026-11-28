@@ -146,5 +146,13 @@ export function renderLog(state){$('log-panel').innerHTML=state?.log?.length?sta
 export function renderReview(review,state){
   if(!review){$('evaluation-panel').innerHTML='<h2>Practice evaluations</h2><p class="muted">Play against the AI opponent to track your decisions, response windows, and board resources. Local duels do not collect a practice evaluation.</p>';return;}
   const s=review.summary(state);
+  const agent=s.agent;
   $('evaluation-panel').innerHTML=`<span class="tiny-label">YOUR PRACTICE REVIEW</span><h2 style="margin-top:.6rem">Reflect on your line.</h2><p class="muted">Measured decisions and resource counts. These are coaching indicators, not an optimal-play score.</p><div class="review-metrics"><div class="metric"><strong>${s.summons}</strong><span>Summon commands</span></div><div class="metric"><strong>${s.activations}</strong><span>Effects chosen</span></div><div class="metric"><strong>${s.responsesUsed}/${s.responsesOffered}</strong><span>Responses taken</span></div><div class="metric"><strong>${s.hand} / ${s.board}</strong><span>Hand / field cards</span></div></div><div class="review-note"><strong>Current resources</strong>${s.lp.toLocaleString()} LP · Turn ${s.turns}. More responses used does not necessarily mean better play; timing and card economy matter.</div>${s.notes.length?s.notes.slice(-8).map(n=>`<div class="review-note"><strong>Turn ${n.turn} · ${escape(n.title)}</strong>${escape(n.text)}</div>`).join(''):'<div class="review-note"><strong>A useful question for your next duel</strong>What did your opening hand need to accomplish, and which interruption would have stopped that plan?</div>'}<div class="review-actions"><button class="subtle" data-action="export-review">Export review</button><button class="subtle" data-action="export-log">Export duel log</button></div>`;
+  if(agent) {
+    const note=document.createElement('div');note.className='review-note';note.id='agent-review';
+    note.dataset.modelDecisions=agent.modelDecisions;
+    const title=document.createElement('strong');title.textContent='YGO Agent coverage';
+    note.append(title,`${agent.modelDecisions} decisions scored by YGO Agent · ${agent.fallbackDecisions} handled by Standard.`);
+    $('evaluation-panel').querySelector('.review-actions').before(note);
+  }
 }

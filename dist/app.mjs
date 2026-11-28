@@ -3,6 +3,8 @@ import {cards,releases,rules,loadCatalog,loadScripts,readScript,cardName,effectT
 import {SECTIONS,emptyDeck,isExtra,parseDeck,exportYdk,validateDeck,safeView} from './model.mjs';
 import {DuelSession} from './engine.mjs';
 import {chooseBot} from './bot.mjs';
+import {unsupportedYgoCards} from './ygo-agent-input.mjs';
+import {ygoAgentPresets} from './data/ygo-agent-decks.mjs';
 import {difficultyLabels} from './bot-strategy.mjs';
 import {PracticeReview} from './evaluation.mjs';
 import {LocalRoom,revivePacket} from './network.mjs';
@@ -25,6 +27,8 @@ let mode='practice',loaded=false,library=[],editing=null,section='main',resultsL
 let session=null,review=null,viewer=0,botPlayer=1,botTimer=null,takeover=false,ended=false,currentState=null,duelMode=null;
 let room=null,roomRole=null,guestDeck=null,roomCode='',pendingBotError=null,starting=false;
 let previewedDeck=null;
+let ygoAgent=null;
+const practiceSelections = {standard:[], trained:[]};
 const isTournamentDeck = deck => deck.provenance?.kind === 'tournament-ae';
 
 function loadDeckLibrary() {
@@ -63,24 +67,35 @@ if (guestAccess) {
 }
 function busy(message){$('load-status').classList.remove('hidden');$('load-status').textContent=message;}
 function idle(){$('load-status').classList.add('hidden');}
-function deckById(id){return library.find(d=>d.id===id);}
+function deckById(id){return library.find(d=>d.id===id) ?? ygoAgentPresets.find(d=>d.id===id);}
 function selectedDeck(control){return deckById($(control).value);}
 function issues(deck){return validateDeck(deck,cards,rules,releases);}
 function checkDeck(deck){if(!deck)throw new Error('Select a deck first.');const found=issues(deck);if(found.length)throw new Error(deck.name+': '+found.slice(0,3).join(' '));}
-function refreshSelects(){
+function refreshStartButton(){
+  $('start-practice').disabled=!loaded||starting||($('trained-opponent').checked&&(!$('practice-deck').value||!$('bot-deck').value));
+}
+function refreshSelects(practicePicks=[]){
   const groups = [
     ['Tournament decks', library.filter(isTournamentDeck)],
     ['Practice presets and saved decks', library.filter(deck => !isTournamentDeck(deck))],
   ];
-  const options = groups.filter(([, decks]) => decks.length).map(([label, decks]) =>
+  const renderOptions = groups => groups.filter(([, decks]) => decks.length).map(([label, decks]) =>
     `<optgroup label="${label}">${decks.map(deck => `<option value="${escape(deck.id)}">${escape(deck.name)}${issues(deck).length ? ' · needs revision' : ''}</option>`).join('')}</optgroup>`).join('');
-  for (const id of ['practice-deck', 'bot-deck', 'local-deck']) {
+  const allOptions = renderOptions(groups);
+  const trained = $('trained-opponent').checked;
+  const trainedOptions = trained ? renderOptions([
+    ['YGO Agent presets', ygoAgentPresets],
+    ['Compatible decks', library],
+  ].map(([label,decks])=>[label,decks.filter(deck=>!issues(deck).length&&!unsupportedYgoCards(deck).length)])) : '';
+  for (const [index,id] of ['practice-deck', 'bot-deck', 'local-deck'].entries()) {
     const select = $(id);
-    const value = select.value;
-    select.innerHTML = options;
-    const defaultDeck = id === 'bot-deck' ? deckById('swordsoul') : library[0];
-    select.value = deckById(value)?.id ?? defaultDeck?.id ?? library[0]?.id ?? '';
+    const value = practicePicks[index] ?? select.value;
+    const filtered = trained && id !== 'local-deck';
+    select.innerHTML = filtered ? trainedOptions : allOptions;
+    const fallback = filtered ? select.options[0]?.value : id === 'bot-deck' ? 'swordsoul' : library[0]?.id;
+    select.value = Array.from(select.options).some(option=>option.value===value) ? value : fallback ?? '';
   }
+  refreshStartButton();
 }
 function setMode(next){
   if (guestAccess && !['practice','learn'].includes(next)) {
@@ -123,16 +138,38 @@ function present(state){
 function updateSession(state){
   clearTimeout(botTimer);
   const activeSession=session;
-  const schedule=(callback,delay)=>chainPlayback.whenIdle().then(()=>{if(session===activeSession&&session.state.promptId===state.promptId&&!ended)botTimer=setTimeout(callback,delay);});
+  const promptId=state.promptId;
+  const current=()=>session===activeSession&&session.state.promptId===promptId&&!ended;
+  const schedule=(callback,delay)=>chainPlayback.whenIdle().then(()=>{if(current())botTimer=setTimeout(callback,delay);});
   present(session.view(viewer));
   if(roomRole==='host'&&duelMode==='local')room.send({type:'state',state:session.view(viewer^1),viewer:viewer^1,decks:session.decks.map(d=>({name:d.name})),ended});
-  if(state.winner!==null){if(duelMode==='practice')showRail('evaluation');return;}
+  if(state.winner!==null){closeYgoAgent();if(duelMode==='practice')showRail('evaluation');return;}
   if(state.prompt?.type===16&&!state.prompt.forced&&!state.prompt.selects.length){const id=state.promptId;schedule(()=>{if(session?.state.promptId===id&&!ended)session.respond({type:8,index:null},id,state.prompt.player);},40);return;}
   if(duelMode==='practice'&&state.prompt?.player===botPlayer&&!takeover){
-    const promptId=state.promptId;
-    schedule(()=>{
-      if(!session||session.state.promptId!==promptId||ended||takeover)return;
-      try{const response=chooseBot(session.state.prompt,session,cards,review.difficulty);if(!response)throw new Error('No eligible response was found.');session.respond(response,promptId,botPlayer);}
+    schedule(async()=>{
+      if(!current()||takeover)return;
+      try{
+        const prompt=state.prompt;
+        let decision;
+        if(ygoAgent) {
+          try { decision=await ygoAgent.choose(prompt,session.view(botPlayer),cards); }
+          catch(error) {
+            if(!current())return;
+            console.warn(error);
+            closeYgoAgent();
+            $('opponent-role').textContent='STANDARD AI · FALLBACK';
+            toast('YGO Agent stopped responding. Standard will finish this duel.');
+          }
+        }
+        if(!current()||takeover)return;
+        const response=decision?.response??chooseBot(prompt,session,cards,review.difficulty);
+        if(!response)throw new Error('No eligible response was found.');
+        if(review.agent) {
+          if(decision?.inferred) review.agent.modelDecisions++;
+          if(!decision) review.agent.fallbackDecisions++;
+        }
+        session.respond(response,promptId,botPlayer);
+      }
       catch(error){pendingBotError=error;takeover=true;present(session.view(viewer));toast('The AI needs help with an unusual decision. Choose for it, then practice continues.');}
     },350);
   }
@@ -154,23 +191,43 @@ function respond(response){
   takeover=false;pendingBotError=null;session.respond(response,session.state.promptId,actor);
 }
 configureDuelRenderer({respond,inspect:inspectCard});
+function closeYgoAgent(){
+  ygoAgent?.close();
+  ygoAgent=null;
+}
 async function startPractice(){
   if(starting)return;
   const own=selectedDeck('practice-deck'),opponent=selectedDeck('bot-deck');
-  const difficulty=$('bot-difficulty').value;
-  try{checkDeck(own);checkDeck(opponent);}catch(error){toast(error.message);return;}
+  const trained=$('trained-opponent').checked;
+  const difficulty=trained?'standard':$('bot-difficulty').value;
+  try{
+    checkDeck(own);checkDeck(opponent);
+    if(trained)for(const deck of [own,opponent]){
+      const missing=unsupportedYgoCards(deck);
+      if(missing.length)throw new Error(deck.name+' has cards outside the YGO Agent checkpoint: '+missing.slice(0,3).map(cardName).join(', '));
+    }
+  }catch(error){toast(error.message);return;}
   if(currentState&&!ended&&currentState.winner===null){modal('A duel is already in progress','<p>Concede or finish your current duel before starting another.</p>');return;}
   starting=true;$('start-practice').disabled=true;
   try{
-    await loadScripts(busy);session?.destroy();room?.close();room=null;roomRole=null;duelMode='practice';ended=false;takeover=false;
+    await loadScripts(busy);
+    closeYgoAgent();
+    if(trained) {
+      busy('Loading the YGO Agent model…');
+      const {YgoAgent}=await import('./ygo-agent.mjs');
+      ygoAgent=new YgoAgent();
+      await ygoAgent.load();
+    }
+    session?.destroy();room?.close();room=null;roomRole=null;duelMode='practice';ended=false;takeover=false;
     const order=$('turn-order').value;viewer=order==='second'?1:order==='random'?crypto.getRandomValues(new Uint8Array(1))[0]%2:0;botPlayer=viewer^1;
     const decks=viewer===0?[own,opponent]:[opponent,own];
     review=new PracticeReview(viewer,cards,difficulty);session=new DuelSession({cards,readScript,onUpdate:updateSession,onError:sessionError});
-    $('your-deck-name').textContent=own.name;$('opponent-name').textContent=opponent.name;$('opponent-role').textContent=difficultyLabels[difficulty].toUpperCase()+' AI';$('arena').classList.add('live-duel');
+    if(trained)review.agent={checkpoint:'0546_26550M',modelDecisions:0,fallbackDecisions:0};
+    $('your-deck-name').textContent=own.name;$('opponent-name').textContent=opponent.name;$('opponent-role').textContent=trained?'YGO AGENT':difficultyLabels[difficulty].toUpperCase()+' AI';$('arena').classList.add('live-duel');
     $('setup-panel').classList.add('hidden');$('local-panel').classList.add('hidden');showRail('decision');
     await session.start(decks);idle();
-  }catch(error){session?.destroy();session=null;idle();toast('Could not start the duel: '+error.message);setMode('practice');}
-  finally{starting=false;$('start-practice').disabled=!loaded;}
+  }catch(error){closeYgoAgent();session?.destroy();session=null;idle();toast('Could not start the duel: '+error.message);setMode('practice');}
+  finally{starting=false;refreshStartButton();}
 }
 function confirmConcede(){
   if(!currentState||ended)return;
@@ -180,6 +237,7 @@ function confirmConcede(){
 function newDuel(){
   if(currentState&&!ended&&currentState.winner===null){confirmConcede();return;}
   clearTimeout(botTimer);session?.destroy();session=null;review=null;currentState=null;ended=false;duelMode=null;takeover=false;
+  closeYgoAgent();
   chainPlayback.reset();
   room?.close();room=null;roomRole=null;guestDeck=null;renderBoard(null);renderLog(null);document.body.classList.remove('duel-live','duel-visible');$('arena').classList.remove('live-duel');setMode(mode);
   $('decision-panel').innerHTML='<div class="waiting-icon">◇</div><h2>Ready for another?</h2><p class="muted">Choose your decks and take your seat.</p>';
@@ -353,6 +411,15 @@ const difficultyNotes = {
   expert: 'Uses tighter sequencing and looks further ahead in battle.',
 };
 $('bot-difficulty').onchange = event => { $('difficulty-note').textContent = difficultyNotes[event.target.value]; };
+$('trained-opponent').onchange = event => {
+  const trained = event.target.checked;
+  practiceSelections[trained?'standard':'trained'] = [$('practice-deck').value,$('bot-deck').value];
+  $('bot-difficulty').disabled = trained;
+  $('difficulty-note').classList.toggle('hidden',trained);
+  $('trained-note').classList.toggle('hidden',!trained);
+  $('practice-footnote').textContent=trained?'Full card effects · YGO Agent · 8,000 LP':'Full card effects · Heuristic practice AI · 8,000 LP';
+  refreshSelects(practiceSelections[trained?'trained':'standard']);
+};
 $('decision-tab').onclick=()=>showRail('decision');$('log-tab').onclick=()=>showRail('log');$('evaluation-tab').onclick=()=>showRail('evaluation');
 $('mobile-panel-toggle').onclick=()=>setRailExpanded(document.querySelector('.right-rail').classList.contains('is-collapsed'));
 window.addEventListener('chain-playback',event=>{
@@ -376,7 +443,7 @@ try{
   renderAccountName();
   $('account-button').disabled=false;
   $('account-button').onclick=()=>showAccount({id:accountId,expires,canSwitch:canSwitchAccount,refreshName:renderAccountName});
-  loaded=true;refreshSelects();$('start-practice').disabled=false;$('format-date').textContent=rules.date.slice(5).replace('-',' / ');
+  loaded=true;$('trained-opponent').disabled=false;refreshSelects();$('format-date').textContent=rules.date.slice(5).replace('-',' / ');
   $('deck-screen').inert = false;
   $('data-footer').textContent=data.poolCount.toLocaleString()+' AE identities · verified '+data.poolCheckedAt;
   idle();setMode(mode);

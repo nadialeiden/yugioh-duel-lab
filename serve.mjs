@@ -8,7 +8,9 @@ import {WebSocketServer} from 'ws';
 import {createRoomBroker} from './server-rooms.mjs';
 import {createSessionCodec, publicPath, sessionPath, signInPath} from './server/session.js';
 import {createLoginHandler, clientIp} from './server/login.js';
+import {checkpointName, prepareCheckpoint, prepareRuntime} from './scripts/ygo-agent-assets.mjs';
 const root=path.resolve(fileURLToPath(new URL('./dist/',import.meta.url)));
+await prepareRuntime(root);
 const codec=createSessionCodec(process.env.DUEL_SESSION_SECRET || crypto.randomBytes(32).toString('hex'));
 const login=createLoginHandler(codec);
 const mime={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json; charset=utf-8','.zip':'application/zip','.wasm':'application/wasm','.svg':'image/svg+xml','.conf':'text/plain; charset=utf-8'};
@@ -22,6 +24,10 @@ const server=http.createServer(async(req,res)=>{
     }
     if(url.pathname==='/api/info')return json(res,{lan:true,port});
     if(url.pathname==='/api/ae-card')return json(res,{error:'This card has no verified AE entry in the bundled pool. Refresh the AE data before using it.'},422);
+    if(url.pathname==='/data/'+checkpointName) {
+      try { await prepareCheckpoint(root); }
+      catch (error) { return json(res,{error:error.message},503); }
+    }
     let filename=path.resolve(root,'.'+decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname));
     if(filename!==root&&!filename.startsWith(root+path.sep))return json(res,{error:'Not found'},404);
     const type=mime[path.extname(filename)]||'application/octet-stream';

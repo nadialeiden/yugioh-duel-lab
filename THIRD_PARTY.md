@@ -12,6 +12,8 @@ The application source is distributed under GNU AGPL version 3 or later; see `LI
 | `peerjs@1.5.5` | Optional hosted WebRTC rooms | [peers/peerjs](https://github.com/peers/peerjs), MIT, included notice |
 | `ws@8.21.0` | Local server WebSocket rooms | [websockets/ws](https://github.com/websockets/ws), MIT, included notice |
 | Playwright | Development-only browser checks | [microsoft/playwright](https://github.com/microsoft/playwright), Apache-2.0 |
+| YGO Agent | Released checkpoint, card vocabulary, and feature layout | [sbl1996/ygo-agent](https://github.com/sbl1996/ygo-agent), MIT, notice in `dist/vendor/YGO-AGENT-LICENSE.txt`. Checkpoint release and checksum are pinned in the asset builder. |
+| LiteRT.js 2.6.0 | Browser WASM inference runtime | [google-ai-edge/LiteRT](https://github.com/google-ai-edge/LiteRT), Apache-2.0, notice in `dist/vendor/LITERT-LICENSE.txt` |
 | Konami Neuron English (Asia) | AE release identities, restriction list, printing evidence | [Official database](https://www.db.yugioh-card.com/yugiohdb/?request_locale=ae), structured factual snapshots with source URLs |
 | YGOPRODeck | ID metadata and remotely loaded card illustrations | [API documentation](https://ygoprodeck.com/api-guide/); illustrations remain their owners' content |
 | Google Fonts | DM Sans and Manrope | Remotely loaded fonts under their respective open font licenses |

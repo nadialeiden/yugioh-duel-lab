@@ -14,3 +14,6 @@ __pycache__/
 .DS_Store
 dist/**/*.gz
 dist/build-info.json
+dist/vendor/litert/*
+!dist/vendor/litert/ygo-agent-worker.js
+dist/data/ygo-agent-v01.tflite

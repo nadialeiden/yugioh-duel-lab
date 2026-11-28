@@ -12,6 +12,7 @@
     "test:engine": "node tests/engine-smoke.mjs",
     "test:ai": "node tests/ai-decks.mjs",
     "test:ai-benchmark": "node tests/ai-benchmark.mjs",
+    "test:ygo-agent": "node tests/ygo-agent-browser.mjs",
     "test:browser": "node tests/browser-smoke.mjs",
     "test:local": "node tests/local-browser.mjs",
     "test:chains": "node tests/chain-browser.mjs",
@@ -22,6 +23,12 @@
     "test:peer": "node tests/peer-browser.mjs",
     "refresh:data": "python research/refresh_ae_data.py && python prepare_assets.py && python bundle_research.py"
   },
-  "dependencies": {"fflate": "0.8.3", "ocgcore-wasm": "0.1.7", "peerjs": "1.5.5", "ws": "8.21.0"},
+  "dependencies": {
+    "@litertjs/core": "2.6.0",
+    "fflate": "0.8.3",
+    "ocgcore-wasm": "0.1.7",
+    "peerjs": "1.5.5",
+    "ws": "8.21.0"
+  },
   "devDependencies": {"playwright": "1.58.2"}
 }
